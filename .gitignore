@@ -1,0 +1,9 @@
+# .gitignore
+build/
+*.zip
+*.exe
+*.obj
+*.pdb
+__pycache__/
+*.pyc
+.tmp/

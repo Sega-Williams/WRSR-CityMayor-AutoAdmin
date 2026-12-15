@@ -1,0 +1,8 @@
+Install (TesmioLoader):
+1. Copy city_mayor.dll and city_mayor.ini to <SovietRepublic>\tesmioloader\plugins\
+2. Add to <SovietRepublic>\tesmioloader\tesmioloader.ini:
+   city_mayor=1
+3. Launch via tesmiolauncher.exe
+4. Check <SovietRepublic>\tesmioloader\city_mayor.log
+
+This DLL is 3A SAFE dry-run planner (no hooks/no building placement). Real auto-build needs 3B RE.

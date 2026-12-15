@@ -1,0 +1,232 @@
+include("SOVIETInstructions.txt");
+
+// City Mayor - Auto Administration (vanilla script, whole republic)
+// Scans every finished City Hall as a city center and evaluates local needs.
+// Advisor mode: WRSR script API can read state + notify, but cannot place buildings.
+// Designed to be safe and practical now; DLL 3A scaffold included for native auto-build later.
+
+defineVariable(int, i);
+defineVariable(int, j);
+defineVariable(int, nNum);
+defineVariable(int, nCities);
+defineVariable(int, cityIndex);
+defineVariable(int, reportCity);
+defineVariable(Building, cityHall);
+defineVariable(Building, bui);
+defineVariable(float, now);
+defineVariable(float, lastScan);
+defineVariable(float, dt);
+defineVariable(float, radius2);
+defineVariable(float, dx);
+defineVariable(float, dz);
+defineVariable(float, d2);
+defineVariable(vec3, vZero);
+
+// per-city counters
+defineVariable(int, cHouses);
+defineVariable(int, cShops);
+defineVariable(int, cWater);
+defineVariable(int, cSewage);
+defineVariable(int, cHeat);
+defineVariable(int, cHealth);
+defineVariable(int, cSchools);
+defineVariable(int, cKinder);
+defineVariable(int, cFire);
+defineVariable(int, cPolice);
+defineVariable(int, cSport);
+defineVariable(int, cCulture);
+defineVariable(int, cUnfinished);
+
+// thresholds
+defineVariable(int, needHouses);
+defineVariable(int, needShops);
+defineVariable(int, needWater);
+defineVariable(int, needSewage);
+defineVariable(int, needHeat);
+defineVariable(int, needHealth);
+defineVariable(int, needEdu);
+defineVariable(int, needFire);
+
+// reporting
+defineVariable(int, hasIssue);
+defineVariable(int, issueCount);
+defineVariable(int, scanCount);
+defineVariable(char, bDebug);
+
+defineFunction(ResetCityCounters, void)
+{
+    cHouses = 0;
+    cShops = 0;
+    cWater = 0;
+    cSewage = 0;
+    cHeat = 0;
+    cHealth = 0;
+    cSchools = 0;
+    cKinder = 0;
+    cFire = 0;
+    cPolice = 0;
+    cSport = 0;
+    cCulture = 0;
+    cUnfinished = 0;
+    returnVoid();
+}
+
+defineFunction(main, void)
+{
+    InitConstants();
+    Script_SetContinuous(1);
+    Script_SetUpdateFrequency(2);
+
+    bDebug = 0;
+    scanCount = 0;
+    lastScan = 0.0;
+    reportCity = 0;
+    vZero.x = 0.0;
+    vZero.y = 0.0;
+    vZero.z = 0.0;
+    radius2 = 900.0 * 900.0;
+
+    needHouses = 2;
+    needShops = 1;
+    needWater = 1;
+    needSewage = 1;
+    needHeat = 1;
+    needHealth = 1;
+    needEdu = 1;
+    needFire = 1;
+
+    Objectives_CreateNewString("mayor_main", "City Mayor: administration active (all cities)");
+    Notification_CreateNewStringPic("City Mayor", "Mayor administration started. Scanning all finished City Halls.", "editor/tool_cityhall.png", vZero);
+
+    while (1 ? 1)
+    {
+        Script_GetGameTime(now);
+        dt = now - lastScan;
+
+        if (lastScan ? 0.0 | dt > 45.0)
+        {
+            lastScan = now;
+            scanCount = scanCount + 1;
+            Building_GetNumberOfBuildings(nNum);
+            nCities = 0;
+            issueCount = 0;
+            cityIndex = 0;
+
+            if (bDebug) { Log_PrintInfo("Mayor scan start"); }
+
+            for (i=0, i<nNum, i=i+1)
+            {
+                cityHall.GetDataByIndex(i);
+                if (cityHall.nValidRead & cityHall.nType ? BUILDINGTYPE_CITYHALL & cityHall.fPercFinished > 0.99999)
+                {
+                    cityIndex = cityIndex + 1;
+                    nCities = nCities + 1;
+                    ResetCityCounters();
+
+                    for (j=0, j<nNum, j=j+1)
+                    {
+                        bui.GetDataByIndex(j);
+                        if (bui.nValidRead)
+                        {
+                            dx = bui.vPosition.x - cityHall.vPosition.x;
+                            dz = bui.vPosition.z - cityHall.vPosition.z;
+                            d2 = dx*dx + dz*dz;
+                            if (d2 < radius2)
+                            {
+                                if (bui.fPercFinished < 0.99999)
+                                {
+                                    cUnfinished = cUnfinished + 1;
+                                }
+                                else()
+                                {
+                                    if (bui.nType ? BUILDINGTYPE_LIVING) { cHouses = cHouses + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_SHOP) { cShops = cShops + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_HOSPITAL) { cHealth = cHealth + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_SCHOOL) { cSchools = cSchools + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_KINDERGARTEN) { cKinder = cKinder + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_FIRESTATION) { cFire = cFire + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_POLICE_STATION) { cPolice = cPolice + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_SPORT) { cSport = cSport + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_PUB) { cCulture = cCulture + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_ATTRACTION) { cCulture = cCulture + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_CHURCH) { cCulture = cCulture + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_HOTEL) { cCulture = cCulture + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_KINO) { cCulture = cCulture + 1; }
+
+                                    if (bui.nType ? BUILDINGTYPE_WATER_WELL) { cWater = cWater + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_WATER_PUMP) { cWater = cWater + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_WATER_TREATMENT) { cWater = cWater + 1; }
+
+                                    if (bui.nType ? BUILDINGTYPE_SEWAGE_PUMP) { cSewage = cSewage + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_SEWAGE_TREATMENT) { cSewage = cSewage + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_SEWAGE_DISCHARGE) { cSewage = cSewage + 1; }
+
+                                    if (bui.nType ? BUILDINGTYPE_HEATING_PLANT) { cHeat = cHeat + 1; }
+                                    if (bui.nType ? BUILDINGTYPE_HEATING_SWITCH) { cHeat = cHeat + 1; }
+                                }
+                            }
+                        }
+                    }
+
+                    hasIssue = 0;
+                    // Prioritized reports (one per scan cycle per city to reduce spam)
+                    if (cityIndex ? reportCity | reportCity ? 0)
+                    {
+                        if (cHouses < needHouses) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Housing", "City needs more housing. Build residential buildings.", "editor/tool_residential.png", cityHall.vPosition); }
+                        else()
+                        {
+                            if (cShops < needShops) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Shops", "City has no shop/grocery.", "editor/tool_shop.png", cityHall.vPosition); }
+                            else()
+                            {
+                                if (cWater < needWater) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Water", "City lacks water infrastructure.", "editor/tool_water.png", cityHall.vPosition); }
+                                else()
+                                {
+                                    if (cSewage < needSewage) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Sewage", "City lacks sewage handling.", "editor/tool_sewage.png", cityHall.vPosition); }
+                                    else()
+                                    {
+                                        if (cHeat < needHeat) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Heating", "City lacks heating plant/switch.", "editor/tool_heating.png", cityHall.vPosition); }
+                                        else()
+                                        {
+                                            if (cHealth < needHealth) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Health", "City has no hospital/clinic.", "editor/tool_hospital.png", cityHall.vPosition); }
+                                            else()
+                                            {
+                                                if (cSchools + cKinder < needEdu) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Education", "City lacks school/kindergarten.", "editor/tool_school.png", cityHall.vPosition); }
+                                                else()
+                                                {
+                                                    if (cFire < needFire) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Fire safety", "City has no fire station.", "editor/tool_firestation.png", cityHall.vPosition); }
+                                                    else()
+                                                    {
+                                                        if (scanCount < 2) { Notification_CreateNewStringPic("Mayor report", "City basic services look stable.", "editor/tool_cityhall.png", cityHall.vPosition); }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (nCities < 1)
+            {
+                Notification_CreateNewStringPic("Mayor", "No finished City Hall found. Build a City Hall to appoint a mayor.", "editor/tool_cityhall.png", vZero);
+                reportCity = 0;
+            }
+            else()
+            {
+                reportCity = reportCity + 1;
+                if (reportCity > nCities) { reportCity = 1; }
+                if (issueCount ? 0)
+                {
+                    Notification_CreateNewStringPic("Mayor", "All detected cities meet basic thresholds.", "editor/tool_cityhall.png", vZero);
+                }
+            }
+        }
+
+        Script_Sleep(10.0);
+    }
+
+    returnVoid();
+}
