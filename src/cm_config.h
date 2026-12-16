@@ -61,6 +61,7 @@ static void LoadConfig(const char* iniPath)
     g_cfg.scanSeconds = CmCfgI(iniPath, "mayor", "scan_seconds", 30, 5, 3600);
     g_cfg.maxActionsPerScan = CmCfgI(iniPath, "mayor", "max_actions_per_scan", 1, 1, 20);
     g_cfg.cityRadiusM = CmCfgI(iniPath, "mayor", "city_radius_m", 900, 100, 10000);
+    g_cfg.maxTotalBuilds = CmCfgI(iniPath, "mayor", "max_total_builds", 0, 0, 1000000);
 
     g_cfg.minHouses = CmCfgI(iniPath, "thresholds", "min_houses", 2, 0, 9999);
     g_cfg.minShops = CmCfgI(iniPath, "thresholds", "min_shops", 1, 0, 9999);

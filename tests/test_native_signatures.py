@@ -117,6 +117,57 @@ place = read_at(FN_PLACE_RVA, 0x200)
 for off, label in [(0xF9C, "position x"), (0xFA4, "position z"), (0xFC4, "rotation"), (0xD4C8, "selected")]:
     ok("place wrapper uses +0x%X (%s)" % (off, label), struct.pack("<i", off) in place)
 
+# --- building world position: building+0x320 (C3D_NODE) + 0x80 (node position)
+#     => building + 0x3A0 -------------------------------------------------------
+node_lea = bytes.fromhex("488d8e20030000ff15")  # lea rcx,[rsi+0x320]; call [rip+..]
+ok("EXE uses building+0x320 for C3D_NODE (0x146306)", read_at(0x146306, len(node_lea)) == node_lea,
+   read_at(0x146306, len(node_lea)).hex())
+
+C3D = r"C:\Program Files (x86)\Steam\steamapps\common\SovietRepublic\C3DDLL64.dll"
+GETPOS = b"?GetPositionPointer@C3D_NODE@@QEAAPEAVC3DVECTOR3@@XZ"
+try:
+    import pefile
+    pe = pefile.PE(EXE, fast_load=True)
+    pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+    slot_name = None
+    slot_addr = pe.OPTIONAL_HEADER.ImageBase + 0x8B2038
+    for d in pe.DIRECTORY_ENTRY_IMPORT:
+        for imp in d.imports:
+            if imp.address == slot_addr:
+                slot_name = imp.name
+    ok("IAT slot 0x8B2038 == C3D_NODE::GetPositionPointer", slot_name == GETPOS,
+       str(slot_name))
+
+    pc = pefile.PE(C3D, fast_load=True)
+    pc.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
+    cbase = pc.OPTIONAL_HEADER.ImageBase
+    rva = None
+    for e in pc.DIRECTORY_ENTRY_EXPORT.symbols:
+        if e.name == GETPOS:
+            rva = e.address
+    ok("C3D_NODE::GetPositionPointer exported", rva is not None)
+    if rva is not None:
+        csecs = []
+        cpe = struct.unpack_from("<I", open(C3D, "rb").read(), 0x3C)[0]
+        cns = struct.unpack_from("<H", open(C3D, "rb").read(), cpe + 6)[0]
+        copt = struct.unpack_from("<H", open(C3D, "rb").read(), cpe + 20)[0]
+        cso = cpe + 24 + copt
+        cb = open(C3D, "rb").read()
+        for i in range(cns):
+            o = cso + i * 40
+            vs, va, rs, ro = struct.unpack_from("<IIII", cb, o + 8)
+            csecs.append((va, vs, ro, rs))
+        body = None
+        for va, vs, ro, rs in csecs:
+            if va <= rva < va + max(vs, rs):
+                body = cb[ro + rva - va: ro + rva - va + 7]
+        # lea rax,[rcx+0x80] : 48 8d 81 80 00 00 00
+        ok("GetPositionPointer returns [rcx+0x80] (lea rax,[rcx+0x80])",
+           body == bytes.fromhex("488d8180000000"), body.hex() if body else "None")
+        ok("building world-position offset == 0x3A0", 0x320 + 0x80 == 0x3A0)
+except ImportError:
+    print("SKIP pefile not available - cannot verify C3D position path")
+
 print("---")
 if fails:
     print("FAILURES=%d" % len(fails))

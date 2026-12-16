@@ -20,7 +20,7 @@
 // Build target (the one these signatures belong to):
 //   SOVIET64.exe PE TimeDateStamp 0x6B05A574, image base 0x140000000.
 
-#define CITY_MAYOR_VERSION "0.3-native"
+#define CITY_MAYOR_VERSION "0.4-percity"
 #define CM_INI "plugins\\city_mayor.ini"
 
 #include "tesmio_plugin.h"
@@ -43,6 +43,8 @@ static volatile LONG g_gameFrameSeen = 0;
 static volatile LONG g_lastGameScan = 0;
 static volatile LONG g_lastWorkerScan = 0;
 static volatile LONG g_pendingTest = 0;
+static DWORD g_initTick = 0;
+static const DWORD CM_WARMUP_MS = 20000; // let the world finish loading before building
 
 static bool Edge(int vk) { return (g_modState & (1 << (vk & 31))) && !(g_modPrev & (1 << (vk & 31))); }
 
@@ -82,8 +84,9 @@ static void Report()
           (int)g_cfg.enabled, (int)g_cfg.dryRun, (int)g_cfg.autoBuild, (int)g_cfg.nativeBuild);
     CmLog("native_available=%d frame_hook=%d game_frame_seen=%d",
           (int)NativeAvailable(), (int)NativeFrameHookInstalled(), (int)(g_gameFrameSeen != 0));
-    CmLog("ticks=%u scans=%u planned=%u dry_run_actions=%u executed=%u failed=%u",
-        g_stats.ticks, g_stats.scans, g_stats.plans, g_stats.actionsDryRun, g_stats.actionsExecuted, g_stats.actionsFailed);
+    CmLog("ticks=%u scans=%u planned=%u dry_run_actions=%u executed=%u builds_total=%u failed=%u",
+        g_stats.ticks, g_stats.scans, g_stats.plans, g_stats.actionsDryRun, g_stats.actionsExecuted,
+        g_stats.buildsTotal, g_stats.actionsFailed);
     CmLog("scan_seconds=%d max_actions_per_scan=%d city_radius_m=%d",
         g_cfg.scanSeconds, g_cfg.maxActionsPerScan, g_cfg.cityRadiusM);
     CmLog("mode=%s", (g_cfg.nativeBuild && !g_cfg.dryRun) ? "NATIVE AUTO-BUILD" : "DRY-RUN PLANNER");
@@ -117,6 +120,7 @@ static void OnGameFrame()
     if (!NativeAvailable() || !NativeFrameHookInstalled()) return;
 
     DWORD now = GetTickCount();
+    if (g_initTick != 0 && (now - g_initTick) < CM_WARMUP_MS) return; // warmup
     DWORD last = (DWORD)InterlockedCompareExchange(&g_lastGameScan, 0, 0);
     DWORD intervalMs = (DWORD)g_cfg.scanSeconds * 1000u;
     if (last != 0 && (now - last) < intervalMs) return;
@@ -226,6 +230,8 @@ static bool Init()
                   (g_cfg.nativeBuild && !g_cfg.dryRun) ? "ARMED" : "available (dry_run/auto_build off)");
         }
     }
+
+    g_initTick = GetTickCount();
 
     if (g_cfg.selfTest) {
 #ifdef _MSC_VER

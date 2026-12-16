@@ -6,14 +6,15 @@
 #include "tesmio_plugin.h"
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 namespace cm {
 
 static void LogConfig(const PlannerConfig& cfg)
 {
-    CmLog("config: enabled=%d dry_run=%d auto_build=%d native_build=%d debug=%d self_test=%d scan_seconds=%d max_actions_per_scan=%d city_radius_m=%d",
+    CmLog("config: enabled=%d dry_run=%d auto_build=%d native_build=%d debug=%d self_test=%d scan_seconds=%d max_actions_per_scan=%d city_radius_m=%d max_total_builds=%d",
         (int)cfg.enabled, (int)cfg.dryRun, (int)cfg.autoBuild, (int)cfg.nativeBuild, (int)cfg.debug, (int)cfg.selfTest,
-        cfg.scanSeconds, cfg.maxActionsPerScan, cfg.cityRadiusM);
+        cfg.scanSeconds, cfg.maxActionsPerScan, cfg.cityRadiusM, cfg.maxTotalBuilds);
     CmLog("thresholds: houses=%d shops=%d water=%d sewage=%d heat=%d clinics=%d schools=%d kindergartens=%d fire=%d",
         cfg.minHouses, cfg.minShops, cfg.minWater, cfg.minSewage, cfg.minHeat, cfg.minClinics, cfg.minSchools, cfg.minKindergartens, cfg.minFireStations);
     CmLog("priorities: housing=%d shop=%d water=%d sewage=%d heat=%d health=%d education=%d fire=%d",
@@ -40,8 +41,48 @@ static int NativeTypeForNeed(NeedKind k)
 
 // --- Game state adapters ---------------------------------------------------
 // Reads real state through the signature-gated native layer when available.
-// When the native layer is disabled it reports "no cities" rather than inventing
+// One city = one finished City Hall; services are counted in its radius. When
+// the native layer is disabled it reports "no cities" rather than inventing
 // data, so the planner never acts on fiction.
+
+static const int CM_MAX_BUILDINGS = 4096;
+static const int CM_MAX_CITIES    = 32;
+static const DWORD CM_CITY_COOLDOWN_MS = 45000;
+
+// Cooldown table so a mayor does not spam one city: keyed by city-hall pointer.
+struct CityCooldown { void* hall; DWORD lastMs; };
+static CityCooldown g_cityCool[CM_MAX_CITIES];
+
+static DWORD CityLastBuild(void* hall) {
+    for (int i = 0; i < CM_MAX_CITIES; i++)
+        if (g_cityCool[i].hall == hall) return g_cityCool[i].lastMs;
+    return 0;
+}
+static void CitySetLastBuild(void* hall, DWORD ms) {
+    for (int i = 0; i < CM_MAX_CITIES; i++) {
+        if (g_cityCool[i].hall == hall) { g_cityCool[i].lastMs = ms; return; }
+    }
+    for (int i = 0; i < CM_MAX_CITIES; i++) {
+        if (g_cityCool[i].hall == nullptr) { g_cityCool[i].hall = hall; g_cityCool[i].lastMs = ms; return; }
+    }
+}
+
+// Service classification for a native building type id.
+static void CountService(int type, CityMetrics& m) {
+    switch (type) {
+        case CM_BT_LIVING:       m.houses++; break;
+        case CM_BT_SHOP:         m.shops++; break;
+        case CM_BT_WATER_WELL:   m.waterSources++; break;
+        case 97:                 m.waterSources++; break; // WATER_TREATMENT
+        case CM_BT_SEWAGE_PUMP:  m.sewage++; break;
+        case 98:                 m.sewage++; break;       // SEWAGE_TREATMENT
+        case CM_BT_HOSPITAL:     m.clinics++; break;
+        case CM_BT_SCHOOL:       m.schools++; break;
+        case CM_BT_KINDERGARTEN: m.kindergartens++; break;
+        case CM_BT_FIRESTATION:  m.fireStations++; break;
+        default: break;
+    }
+}
 
 static int CollectCitySnapshots(CitySnapshot* out, int outMax)
 {
@@ -57,34 +98,54 @@ static int CollectCitySnapshots(CitySnapshot* out, int outMax)
         return 0;
     }
 
-    NativeCounts c;
-    if (!NativeCountBuildings(ctx, c)) {
+    // Persistent buffer: scanning a large republic should not blow the stack.
+    static NativeBuilding s_buf[CM_MAX_BUILDINGS];
+    int n = 0;
+    if (!NativeCollectBuildings(ctx, s_buf, CM_MAX_BUILDINGS, n)) {
         CmLog("collector: building scan failed");
         return 0;
     }
+    if (n == 0) {
+        CmLog("collector: no buildings in the republic yet");
+        return 0;
+    }
 
-    float pos[3] = {0,0,0};
-    bool havePos = NativeCursorPos(ctx, pos);
+    float radius = (float)g_cfg.cityRadiusM;
+    if (radius < 100.0f) radius = 100.0f;
+    float r2 = radius * radius;
 
-    CitySnapshot& s = out[0];
-    memset(&s, 0, sizeof(s));
-    s.id = 0;
-    strncpy_s(s.name, "REPUBLIC", _TRUNCATE);
-    s.hasCityHall = c.cityHalls > 0;
-    s.x = pos[0]; s.y = pos[1]; s.z = pos[2];
-    s.m.houses = c.houses;
-    s.m.shops = c.shops;
-    s.m.waterSources = c.water;
-    s.m.sewage = c.sewage;
-    s.m.clinics = c.hospitals;
-    s.m.schools = c.schools;
-    s.m.kindergartens = c.kindergartens;
-    s.m.fireStations = c.fireStations;
+    int cities = 0;
+    for (int i = 0; i < n && cities < outMax; i++) {
+        if (s_buf[i].type != CM_BT_CITYHALL) continue;
 
-    CmLog("collector: ctx=%p cityHalls=%d totalBuildings=%d (houses=%d shops=%d water=%d sewage=%d hosp=%d school=%d kg=%d fire=%d) cursor=(%.0f,%.0f,%.0f)%s",
-          ctx, c.cityHalls, c.total, c.houses, c.shops, c.water, c.sewage, c.hospitals, c.schools,
-          c.kindergartens, c.fireStations, pos[0], pos[1], pos[2], havePos ? "" : " [no-pos]");
-    return 1;
+        CitySnapshot& s = out[cities];
+        memset(&s, 0, sizeof(s));
+        s.id = cities;
+        _snprintf(s.name, sizeof(s.name), "City #%d", cities + 1);
+        s.name[sizeof(s.name) - 1] = 0;
+        s.hasCityHall = true;
+        s.runtimeRef = s_buf[i].ptr;
+        s.x = s_buf[i].x; s.y = s_buf[i].y; s.z = s_buf[i].z;
+
+        // Tally services within the city radius.
+        for (int j = 0; j < n; j++) {
+            if (s_buf[j].type == CM_BT_CITYHALL) continue;
+            float dx = s_buf[j].x - s.x;
+            float dz = s_buf[j].z - s.z;
+            if (dx * dx + dz * dz <= r2) CountService(s_buf[j].type, s.m);
+        }
+
+        CmLog("mayor #%d: center=(%.0f,%.0f) houses=%d shops=%d water=%d sewage=%d hosp=%d school=%d kg=%d fire=%d",
+              cities + 1, s.x, s.z, s.m.houses, s.m.shops, s.m.waterSources, s.m.sewage,
+              s.m.clinics, s.m.schools, s.m.kindergartens, s.m.fireStations);
+        cities++;
+    }
+
+    if (cities == 0)
+        CmLog("collector: %d building(s), but no City Hall - no mayor appointed yet", n);
+    else
+        CmLog("collector: %d building(s), %d city/cities (mayor per City Hall)", n, cities);
+    return cities;
 }
 
 static void SelfTestPlanner(const PlannerConfig& cfg)
@@ -117,47 +178,76 @@ static void ExecuteActionsDryRun(const PlannedAction* actions, int n, RuntimeSta
     }
 }
 
-// Real executor. Runs on the game thread (from the frame hook). Places at most
-// one action per scan and stops at the first failure (fail closed).
-static void ExecuteActionsNative(const PlannedAction* actions, int n, RuntimeStats& stats, bool debug)
+// Try to place one building of `ident` near the city centre. The game's own
+// building tool validates every candidate, so we walk a few ring offsets and
+// take the first spot it accepts. Returns true on a placed building.
+static bool NativePlaceNearCity(void* ctx, int type, const char* ident, const CitySnapshot& city)
 {
-    if (!NativeAvailable()) {
-        CmLog("native exec: layer unavailable; %d action(s) left planned", n);
-        stats.actionsFailed += (unsigned)n;
-        return;
+    // Two rings x 8 angles = 16 candidate spots. The first acceptance stops the
+    // search, so a free plot costs a single game call.
+    static const float kRings[] = { 55.0f, 90.0f };
+    const int kPerRing = 8;
+    const float twoPi = 6.2831853f;
+
+    for (int r = 0; r < (int)(sizeof(kRings) / sizeof(kRings[0])); r++) {
+        float rad = kRings[r];
+        for (int k = 0; k < kPerRing; k++) {
+            float a = twoPi * (float)k / (float)kPerRing;
+            float pos[3];
+            pos[0] = city.x + rad * cosf(a);
+            pos[1] = city.y;
+            pos[2] = city.z + rad * sinf(a);
+            if (NativePlaceIdent(ctx, ident, pos, 0.0f, /*dry=*/false)) {
+                CmLog("mayor %s: placed '%s' (type %d) at (%.0f,%.0f) ring=%.0f",
+                      city.name, ident, type, pos[0], pos[2], rad);
+                return true;
+            }
+        }
     }
-    void* ctx = NativeCtx();
-    if (!ctx) {
-        CmLog("native exec: no game state; %d action(s) left planned", n);
-        stats.actionsFailed += (unsigned)n;
-        return;
+    return false;
+}
+
+// Real executor. Runs on the game thread (from the frame hook). One building per
+// city per scan, capped by max_actions_per_scan, with a per-city cooldown.
+static void ExecuteActionsNative(void* ctx, const CitySnapshot& city, const PlannedAction* actions, int n,
+                                 RuntimeStats& stats, int& budget)
+{
+    if (budget <= 0) return;
+
+    DWORD now = GetTickCount();
+    if (city.runtimeRef) {
+        DWORD last = CityLastBuild(city.runtimeRef);
+        if (last != 0 && (now - last) < CM_CITY_COOLDOWN_MS) {
+            CmLog("mayor %s: cooling down (%us since last build)", city.name,
+                  (unsigned)((now - last) / 1000));
+            return;
+        }
     }
 
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && budget > 0; i++) {
         int type = NativeTypeForNeed(actions[i].need);
         if (type < 0) {
-            CmLog("native exec: need=%s has no mapped building type; skipped", NeedName(actions[i].need));
+            CmLog("mayor %s: need=%s has no mapped building type; skipped", city.name, NeedName(actions[i].need));
+            continue;
+        }
+        char ident[96];
+        if (!NativeFindIdentByType(ctx, type, ident, sizeof(ident))) {
+            CmLog("mayor %s: no runtime descriptor for building type %d (%s)",
+                  city.name, type, NeedName(actions[i].need));
             stats.actionsFailed++;
             continue;
         }
-        float pos[3];
-        if (!NativeCursorPos(ctx, pos)) {
-            CmLog("native exec: no valid anchor position; cannot place");
-            stats.actionsFailed++;
-            return;
-        }
-        float rot = NativeCursorRot(ctx);
-        char ident[96];
-        bool ok = NativePlaceByType(ctx, type, pos, rot, /*dry=*/false, ident, sizeof(ident));
-        if (ok) {
+
+        if (NativePlaceNearCity(ctx, type, ident, city)) {
             stats.actionsExecuted++;
-            CmLog("native exec: placed need=%s type=%d ident='%s' at (%.1f,%.1f,%.1f) rot=%.3f",
-                  NeedName(actions[i].need), type, ident, pos[0], pos[1], pos[2], rot);
+            stats.buildsTotal++;
+            budget--;
+            if (city.runtimeRef) CitySetLastBuild(city.runtimeRef, now);
+            return; // one building per city per scan
         } else {
+            CmLog("mayor %s: no valid spot found for '%s' (type %d) near city centre",
+                  city.name, ident, type);
             stats.actionsFailed++;
-            CmLog("native exec: placement FAILED need=%s type=%d - stopping this scan",
-                  NeedName(actions[i].need), type);
-            return; // one failure stops the scan; do not spam the game
         }
     }
 }
@@ -182,12 +272,25 @@ static bool RunSingleTestPlacement(int type, bool dry)
 static void ScanAndPlan(const PlannerConfig& cfg, RuntimeStats& stats)
 {
     stats.scans++;
-    CitySnapshot cities[8];
-    int cityCount = CollectCitySnapshots(cities, 8);
+    CitySnapshot cities[CM_MAX_CITIES];
+    int cityCount = CollectCitySnapshots(cities, CM_MAX_CITIES);
     if (cityCount == 0) {
         CmLog("scan #%u: nothing to plan (no readable city state)", stats.scans);
         return;
     }
+
+    bool live = (cfg.nativeBuild && !cfg.dryRun);
+    if (live && cfg.maxTotalBuilds > 0 && stats.buildsTotal >= (unsigned)cfg.maxTotalBuilds) {
+        CmLog("scan #%u: total build budget reached (%u) - native placement stopped",
+              stats.scans, stats.buildsTotal);
+        return;
+    }
+    void* ctx = live ? NativeCtx() : nullptr;
+    if (live && !ctx) {
+        CmLog("scan #%u: no game state on the game thread; skipping placement", stats.scans);
+        return;
+    }
+    int budget = cfg.maxActionsPerScan;
 
     int totalPlanned = 0;
     for (int i = 0; i < cityCount; i++) {
@@ -196,15 +299,19 @@ static void ScanAndPlan(const PlannerConfig& cfg, RuntimeStats& stats)
         totalPlanned += n;
         stats.plans += (unsigned)n;
         if (n == 0) {
-            CmLog("city=%s: no deficits by current thresholds", cities[i].name);
+            CmLog("%s: no deficits by current thresholds", cities[i].name);
             continue;
         }
-        CmLog("city=%s: planned=%d action(s)", cities[i].name, n);
+        CmLog("%s: planned=%d action(s)", cities[i].name, n);
 
-        if (!cfg.nativeBuild || cfg.dryRun) {
+        if (!live) {
             ExecuteActionsDryRun(actions, n, stats, cfg.debug);
         } else {
-            ExecuteActionsNative(actions, n, stats, cfg.debug);
+            ExecuteActionsNative(ctx, cities[i], actions, n, stats, budget);
+            if (budget <= 0) {
+                CmLog("scan #%u: per-scan budget (%d) reached", stats.scans, cfg.maxActionsPerScan);
+                break;
+            }
         }
     }
 

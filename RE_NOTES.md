@@ -76,6 +76,25 @@ FUN_14054BF10 prologue:
   `0x14011D9D5`; its prologue (18 bytes) is a clean hook site so the executor can
   run on the game thread.
 
+## Resolved: building world position (local build)
+- A building embeds a `C3D_NODE` at `building + 0x320` (seen as `lea rcx,[rsi+0x320]`
+  at RVA `0x146306`).
+- The IAT slot `0x1408B2038` resolves to
+  `?GetPositionPointer@C3D_NODE@@QEAAPEAVC3DVECTOR3@@XZ` in `C3DDLL64.dll`, whose
+  body is `lea rax,[rcx+0x80]` (RVA `0xB8EA0`).
+- Therefore the building's world position `C3DVECTOR3` is at
+  **`building + 0x3A0`** (x `+0x3A0`, y `+0x3A4`, z `+0x3A8`).
+- `tests/test_native_signatures.py` verifies the `lea rcx,[rsi+0x320]`, the IAT
+  name, and the `lea rax,[rcx+0x80]` body against the installed files.
+
+## Per-city ("mayor") design
+- City = a building whose descriptor type is `39` (BUILDINGTYPE_CITYHALL).
+- Services of a city = buildings within `city_radius_m` of the City Hall,
+  counted by descriptor type.
+- The executor places one building per city per scan near the City Hall, trying
+  ring offsets (50/70/90/115 m, 8 angles) until the game's tool accepts a spot.
+- Per-city identity for cooldowns is the native City Hall pointer.
+
 ## Practical conclusion
 - Implemented and compiled: real state reader (building tallies) + native
   placement executor, all gated on PE timestamp 0x6B05A574 + exact prologue

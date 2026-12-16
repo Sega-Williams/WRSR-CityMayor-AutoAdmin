@@ -19,26 +19,32 @@ Install (already copied to local game WIP folder during development):
 - Copy `script_mod/*` to `...\Steam\steamapps\common\SovietRepublic\media_soviet\workshop_wip\city_mayor\`
 - Load/run via the game's WIP script/workshop flow for your build.
 
-### 2) Native DLL plugin (TesmioLoader) - real state + native placement path
+### 2) Native DLL plugin (TesmioLoader) - a real mayor for every city
 Path: `src/`, `plugins/`, `dist_tesmioloader_plugin/`
 
 - Exports `TsmPluginApiVersion`, `TsmPluginInit`, `TsmPluginTick`, `TsmPluginShutdown`.
+- **One mayor per finished City Hall.** Each scan, every mayor:
+  - counts the services inside its city radius (default 900 m);
+  - decides the biggest deficit (housing -> shop -> water -> sewage -> hospital -> school -> fire);
+  - **builds it** near the City Hall using the game's own building tool.
 - Reads the **real** game state through a signature-gated native layer:
   - game-state pointer at RVA `0x009DDC88`
   - placed-building vector `+0x11BB8/+0x11BC0`, descriptor `+0x318`, type `+0x368`
-  - tallies every building type (houses, shops, schools, kindergartens, hospitals, fire stations, water/sewage/power, city halls)
-- Plans deficits for the whole republic and logs every action.
-- **Native placement** through the game's own building tool (`0x14050B290` -> `0x1402D77C0`), driven by the **game-thread hook** on the per-frame tool dispatcher (`0x14032B8C0`).
+  - **building world position `+0x3A0`** (C3D_NODE at `+0x320` + `GetPositionPointer` returns `+0x80`)
+- **Native placement** through the game's own building tool (`0x14050B290` -> `0x1402D77C0`), driven by the **game-thread hook** on the per-frame tool dispatcher (`0x14032B8C0`). Candidate spots are tried on rings (50/70/90/115 m) around the City Hall until the game's validator accepts one.
 
 Safety (fail closed):
 - Every site is checked against the exact PE TimeDateStamp (`0x6B05A574`) **and** a
   byte-for-byte prologue signature. Any mismatch disables the whole native layer -
   nothing is patched, nothing is placed.
-- `dry_run = 1` by default. Native placement needs `dry_run = 0` **and**
-  `auto_build = 1` **and** the timestamp/signature gate **and** the game-thread hook.
-- Placement happens only on the game thread, at most one action per scan; a
-  failure stops the scan (no retry storm). All calls are SEH-guarded.
-- BACK UP SAVES before the first `auto_build=1` run.
+- Shipped default is live auto-build (`dry_run=0`, `auto_build=1`); set
+  `dry_run=1` to preview only. Real placement still requires the timestamp/signature
+  gate **and** the game-thread hook to succeed.
+- Placement happens only on the game thread, after a 20 s warm-up, at most one
+  building per city per scan (capped by `max_actions_per_scan`) with a 45 s per-city
+  cooldown and an optional `max_total_builds` hard stop. All calls are SEH-guarded.
+- `Ctrl+Alt+M` toggles the whole mod at runtime.
+- BACK UP SAVES before the first live run.
 
 Install (requires TesmioLoader):
 1. Copy `dist_tesmioloader_plugin/city_mayor.dll` and `city_mayor.ini` to `<SovietRepublic>\tesmioloader\plugins\`
@@ -72,12 +78,17 @@ Covered:
 
 ## Honesty / limits
 - In-game execution (actually seeing a building appear) **cannot be verified in
-  this environment** - the game is not launched here. The repo's `run_tests.bat`
-  verifies everything verifiable statically; the remaining step is a live run.
-- The live run is intentionally a one-way, opt-in switch, with a single-shot test
-  key (`Ctrl+Alt+B`), so a first in-game check is one safe action.
+  this environment** - the game is not launched here. `run_tests.bat` verifies
+  everything verifiable statically; the remaining step is a live run on a backup.
+- Placement is "the game's own tool, driven by us": the building tool validates
+  terrain/space, so odd spots simply fail and the mayor tries the next ring.
+  Utility buildings (water/sewage/heating) may also need player-built pipe
+  connections to actually do work - the mod places the building, the network is
+  still the player's job (as in the base game).
 - No hardcoded offsets are applied blindly: the version gate plus per-site
   signature checks mean a game update turns this into a no-op, not a crash.
+- First in-game check can be one safe action with `dry_run=1` or the single-shot
+  key `Ctrl+Alt+B`.
 
 ## Project layout
 - `script_mod/` - vanilla in-game advisor mod (ready)

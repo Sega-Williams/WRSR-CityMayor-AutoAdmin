@@ -60,6 +60,11 @@ static const uint32_t CM_OFF_TOOLSTATE  = 0x0011AB0u;
 static const uint32_t CM_OFF_BLD_BEGIN  = 0x0011BB8u;
 static const uint32_t CM_OFF_BLD_END    = 0x0011BC0u;
 static const uint32_t CM_OFF_BLD_DESC   = 0x318u;
+// building world position: C3D_NODE is embedded at building+0x320 and
+// C3D_NODE::GetPositionPointer returns node+0x80, so the C3DVECTOR3 lives at
+// building+0x3A0 (x), +0x3A4 (y), +0x3A8 (z).
+static const uint32_t CM_OFF_BLD_POS    = 0x3A0u;
+static const uint32_t CM_OFF_BLD_FINISH = 0x000u; // unknown; city hall presence used instead
 
 // building type ids as published to scripts (SOVIETInstructions.txt)
 static const int CM_BT_LIVING        = 2;
@@ -242,6 +247,52 @@ static bool NativeDescIdent(const void* desc, char* out, int n) {
     return i > 0;
 }
 
+// One placed building: enough to count services and locate a city.
+// Plain POD (no default initializers) so a large static buffer lands in .bss.
+struct NativeBuilding {
+    void* ptr;
+    int   type;
+    int   subtype;
+    float x, y, z;
+};
+
+// Copy the placed-building vector into a caller-supplied array (bounded).
+static bool NativeCollectBuildings(void* ctx, NativeBuilding* out, int maxOut, int& count) {
+    count = 0;
+    if (!ctx || !out || maxOut <= 0) return false;
+
+    uint8_t* begin = *(uint8_t**)((uint8_t*)ctx + CM_OFF_BLD_BEGIN);
+    uint8_t* end   = *(uint8_t**)((uint8_t*)ctx + CM_OFF_BLD_END);
+    if (!begin || !end || end < begin) return true; // empty vector is valid
+    size_t total = (size_t)(end - begin) / 8;
+    if (total > 500000) return false;
+    if (total > (size_t)maxOut) total = (size_t)maxOut;
+
+#ifdef _MSC_VER
+    __try {
+#endif
+        for (size_t i = 0; i < total; i++) {
+            void* b = *(void**)(begin + i * 8);
+            if (!b || !ReadablePtr(b, CM_OFF_BLD_POS + 12)) continue;
+            void* desc = *(void**)((uint8_t*)b + CM_OFF_BLD_DESC);
+            if (!desc || !ReadablePtr(desc, CM_DESC_TYPE + 8)) continue;
+            NativeBuilding& nb = out[count++];
+            nb.ptr = b;
+            nb.type = *(int*)((uint8_t*)desc + CM_DESC_TYPE);
+            nb.subtype = *(int*)((uint8_t*)desc + CM_DESC_SUBTYPE);
+            nb.x = *(float*)((uint8_t*)b + CM_OFF_BLD_POS);
+            nb.y = *(float*)((uint8_t*)b + CM_OFF_BLD_POS + 4);
+            nb.z = *(float*)((uint8_t*)b + CM_OFF_BLD_POS + 8);
+        }
+#ifdef _MSC_VER
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        CmLog("native: SEH 0x%08X while collecting buildings", GetExceptionCode());
+        return false;
+    }
+#endif
+    return true;
+}
+
 // Walk the placed-building vector and tally by building type.
 static bool NativeCountBuildings(void* ctx, NativeCounts& out) {
     out = NativeCounts{};
@@ -317,8 +368,31 @@ static bool NativeFindIdentByType(void* ctx, int type, char* out, int n) {
     return false;
 }
 
-// Place one building of `type` at `pos` (world XZ, Y ignored/snapped to terrain)
-// with `rot` radians. Dry mode resolves everything but makes no game call.
+// Place one building using an already-resolved type ident. This is the low
+// level call used by the city executor for each candidate position.
+static bool NativePlaceIdent(void* ctx, const char* ident, const float pos[3], float rot, bool dry) {
+    if (!g_native.ok || !ctx || !ident || !ident[0]) return false;
+    if (dry) {
+        CmLog("native: DRY - would call Place(ctx=%p, pos=(%.1f,%.1f,%.1f), rot=%.3f, '%s')",
+              ctx, pos[0], pos[1], pos[2], rot, ident);
+        return true;
+    }
+    CmPlaceFn fn = (CmPlaceFn)g_native.fnPlace;
+    bool ok = false;
+#ifdef _MSC_VER
+    __try {
+        ok = fn(ctx, pos, rot, ident, false, true);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        CmLog("native: SEH 0x%08X during placement call", GetExceptionCode());
+        ok = false;
+    }
+#else
+    ok = fn(ctx, pos, rot, ident, false, true);
+#endif
+    return ok;
+}
+
+// Resolve a type ident then place once (used by the single-shot test hotkey).
 static bool NativePlaceByType(void* ctx, int type, const float pos[3], float rot, bool dry, char* usedIdent, int identN) {
     if (usedIdent && identN > 0) usedIdent[0] = 0;
     if (!g_native.ok || !ctx) return false;
@@ -333,35 +407,18 @@ static bool NativePlaceByType(void* ctx, int type, const float pos[3], float rot
         for (; ident[k] && k < identN - 1; k++) usedIdent[k] = ident[k];
         usedIdent[k] = 0;
     }
-
     CmLog("native: resolved type %d -> ident '%s'", type, ident);
-
-    if (dry) {
-        CmLog("native: DRY run - would call Place(ctx=%p, pos=(%.1f,%.1f,%.1f), rot=%.3f, '%s')",
-              ctx, pos[0], pos[1], pos[2], rot, ident);
-        return true;
-    }
-
-    CmPlaceFn fn = (CmPlaceFn)g_native.fnPlace;
-    bool ok = false;
+    bool ok = NativePlaceIdent(ctx, ident, pos, rot, dry);
+    if (!dry) {
+        int state = -999;
 #ifdef _MSC_VER
-    __try {
-        ok = fn(ctx, pos, rot, ident, false, true);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        CmLog("native: SEH 0x%08X during placement call", GetExceptionCode());
-        ok = false;
+        __try { state = *(int*)((uint8_t*)ctx + CM_OFF_TOOLSTATE); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { state = -999; }
+#else
+        state = *(int*)((uint8_t*)ctx + CM_OFF_TOOLSTATE);
+#endif
+        CmLog("native: Place returned ok=%d toolstate=%d", (int)ok, state);
     }
-#else
-    ok = fn(ctx, pos, rot, ident, false, true);
-#endif
-    int state = -999;
-#ifdef _MSC_VER
-    __try { state = *(int*)((uint8_t*)ctx + CM_OFF_TOOLSTATE); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { state = -999; }
-#else
-    state = *(int*)((uint8_t*)ctx + CM_OFF_TOOLSTATE);
-#endif
-    CmLog("native: Place returned ok=%d toolstate=%d", (int)ok, state);
     return ok;
 }
 

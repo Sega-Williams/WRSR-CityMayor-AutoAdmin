@@ -10,8 +10,11 @@
 - [x] Add planner unit tests and package tests (all passing).
 - [x] Package installable TesmioLoader plugin dist.
 - [x] 3B-1/3B-2 native layer: source-of-truth state reader + native placement path implemented.
-- [x] Sig/version gate + game-thread hook + SEH + one-action-per-scan + fail-closed.
+- [x] Per-city "mayor": one per City Hall, services counted in radius, builds near the hall.
+- [x] Building world position resolved (`building+0x3A0`) for radius math and site selection.
+- [x] Sig/version gate + game-thread hook + SEH + warmup + cooldown + budget + fail-closed.
 - [x] Static verification test vs installed EXE (`tests/test_native_signatures.py`).
+- [x] Shipped default: live auto-build (dry_run=0, auto_build=1), reset to dry_run=1 to preview.
 - [ ] Runtime test in actual game with TesmioLoader (not available in this environment).
 
 ## Phase A - stabilize current deliverable (safe)

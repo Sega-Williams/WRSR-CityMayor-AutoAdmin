@@ -19,10 +19,16 @@ for name in [b'TsmPluginApiVersion', b'TsmPluginInit', b'TsmPluginShutdown', b'T
     ok('exports contain '+name.decode(), name in b)
 # check no auto_build forced off in config loader text maybe not in binary, but check ini
 ini_txt=open(ini,'r',encoding='utf-8',errors='ignore').read()
-ok('ini dry_run=1', 'dry_run = 1' in ini_txt)
-ok('ini auto_build=0', 'auto_build = 0' in ini_txt)
+# Shipped default is auto-build (per user choice), but the safety gate lives in
+# the DLL: wrong build -> fail closed to dry-run. The keys must be explicit.
+ok('ini sets dry_run', 'dry_run =' in ini_txt)
+ok('ini sets auto_build', 'auto_build =' in ini_txt)
 ok('ini has thresholds', '[thresholds]' in ini_txt)
 ok('ini has priorities', '[priorities]' in ini_txt)
+ok('ini has max_total_builds', 'max_total_builds' in ini_txt)
+# Safety must be documented for the live mode.
+install=open(os.path.join(pkg,'INSTALL.txt'),'r',encoding='utf-8',errors='ignore').read().lower()
+ok('INSTALL warns to back up saves', 'back up' in install or 'backup' in install)
 # ensure script mod installed in game
 game=r"C:\Program Files (x86)\Steam\steamapps\common\SovietRepublic\media_soviet\workshop_wip\city_mayor"
 ok('game script_mod installed', os.path.exists(os.path.join(game,'mayor.txt')))

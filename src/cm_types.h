@@ -37,6 +37,7 @@ struct CitySnapshot {
     float y = 0.0f;
     float z = 0.0f;
     bool hasCityHall = false;
+    void* runtimeRef = nullptr; // native city-hall building pointer (identity)
     CityMetrics m;
 };
 
@@ -67,6 +68,7 @@ struct PlannerConfig {
     int scanSeconds = 30;
     int maxActionsPerScan = 1;
     int cityRadiusM = 900;
+    int maxTotalBuilds = 0;      // 0 = unlimited; else hard stop after N buildings
 
     // thresholds (minimum counts in city radius)
     int minHouses = 2;
@@ -103,6 +105,7 @@ struct RuntimeStats {
     unsigned actionsDryRun = 0;
     unsigned actionsExecuted = 0;
     unsigned actionsFailed = 0;
+    unsigned buildsTotal = 0;
     DWORD lastScanTick = 0;
 };
 
