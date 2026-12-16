@@ -1,7 +1,7 @@
 import os, re, json, sys
 root = r"C:\Users\SeGa9\Documents\WRSR_CityMayor_DLL"
 script = open(os.path.join(root,'script_mod','mayor.txt'),'r',encoding='utf-8',errors='ignore').read()
-ini = open(os.path.join(root,'script_mod','script.ini'),'r',encoding='utf-8',errors='ignore').read()
+ini = open(os.path.join(root,'script_mod','workshopconfig.ini'),'r',encoding='utf-8',errors='ignore').read()
 api = open(r"C:\Program Files (x86)\Steam\steamapps\common\SovietRepublic\media_soviet\scripts\SOVIETInstructions.txt",'r',encoding='utf-8',errors='ignore').read()
 
 fails = []
@@ -9,9 +9,13 @@ def ok(name, cond, msg=""):
     if not cond: fails.append(f"{name}: {msg}")
     else: print(f"OK  {name}")
 
-ok('script.ini has NAME_STRING', '$NAME_STRING' in ini, 'missing NAME_STRING')
-ok('script.ini has RUNSCRIPT mayor.txt', '$RUNSCRIPT mayor.txt' in ini, 'missing RUNSCRIPT mayor.txt')
-ok('script.ini has $TYPE_SCRIPT', '$TYPE_SCRIPT' in ini, 'missing $TYPE_SCRIPT')
+# workshop item header uses the engine's real keys
+ok('workshopconfig has $ITEM_TYPE', '$ITEM_TYPE' in ini, 'missing $ITEM_TYPE')
+ok('workshopconfig is a script item', 'WORKSHOP_ITEMTYPE_SCRIPT' in ini, 'missing WORKSHOP_ITEMTYPE_SCRIPT')
+ok('workshopconfig has $ITEM_ID', '$ITEM_ID' in ini, 'missing $ITEM_ID')
+ok('workshopconfig has $OWNER_ID', '$OWNER_ID' in ini, 'missing $OWNER_ID')
+ok('workshopconfig has $RUNSCRIPT mayor.txt', '$RUNSCRIPT mayor.txt' in ini, 'missing $RUNSCRIPT mayor.txt')
+ok('workshopconfig ends with $END', '$END' in ini, 'missing $END')
 ok('mayor.txt includes SOVIETInstructions', 'include("SOVIETInstructions.txt")' in script, 'missing include')
 ok('has InitConstants', 'InitConstants();' in script)
 ok('has main function', 'defineFunction(main, void)' in script)
