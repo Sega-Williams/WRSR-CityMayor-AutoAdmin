@@ -55,6 +55,7 @@ static void LoadConfig(const char* iniPath)
     g_cfg.enabled = CmCfgB(iniPath, "mayor", "enabled", true);
     g_cfg.dryRun = CmCfgB(iniPath, "mayor", "dry_run", true);
     g_cfg.autoBuild = CmCfgB(iniPath, "mayor", "auto_build", false);
+    g_cfg.nativeBuild = g_cfg.autoBuild; // further gated by version/hook at runtime
     g_cfg.debug = CmCfgB(iniPath, "mayor", "debug", true);
     g_cfg.selfTest = CmCfgB(iniPath, "mayor", "self_test", false);
     g_cfg.scanSeconds = CmCfgI(iniPath, "mayor", "scan_seconds", 30, 5, 3600);
@@ -82,13 +83,16 @@ static void LoadConfig(const char* iniPath)
 
     g_cfg.hotToggle = CmCfgI(iniPath, "keys", "toggle_vk", 0x4D, 0x20, 0x7E);
     g_cfg.hotReport = CmCfgI(iniPath, "keys", "report_vk", 0x52, 0x20, 0x7E);
+    g_cfg.hotTestBuild = CmCfgI(iniPath, "keys", "test_build_vk", 0x42, 0x20, 0x7E);
     g_cfg.hotModMask = CmCfgI(iniPath, "keys", "modifier_mask", 5, 0, 7);
 
-    // Safety: force dry-run in this scaffold unless future build executor is implemented.
-    if (g_cfg.autoBuild) {
-        g_cfg.autoBuild = false;
-        g_cfg.dryRun = true;
-    }
+    // Safety contract:
+    //   dry_run=1 (default)             -> planner only, nothing is ever placed.
+    //   dry_run=0 + auto_build=0        -> planner only (native path locked).
+    //   dry_run=0 + auto_build=1        -> native placement allowed, but ONLY
+    //                                      after the version/signature gate and
+    //                                      the game-thread hook both succeed.
+    if (!g_cfg.autoBuild) g_cfg.nativeBuild = false;
 }
 
 } // namespace cm

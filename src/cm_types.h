@@ -60,7 +60,8 @@ struct PlannedAction {
 struct PlannerConfig {
     bool enabled = true;
     bool dryRun = true;
-    bool autoBuild = false; // future
+    bool autoBuild = false;      // native placement allowed at all
+    bool nativeBuild = false;    // resolved: autoBuild && native layer ready
     bool debug = true;
     bool selfTest = false;
     int scanSeconds = 30;
@@ -89,9 +90,10 @@ struct PlannerConfig {
     int prioFire = 30;
 
     // keys
-    int hotToggle = 0x4D; // M
-    int hotReport = 0x52; // R
-    int hotModMask = 5;   // Ctrl+Alt
+    int hotToggle = 0x4D;    // M
+    int hotReport = 0x52;    // R
+    int hotTestBuild = 0x42; // B - single test placement
+    int hotModMask = 5;      // Ctrl+Alt
 };
 
 struct RuntimeStats {

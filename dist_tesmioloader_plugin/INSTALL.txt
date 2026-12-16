@@ -5,4 +5,23 @@ Install (TesmioLoader):
 3. Launch via tesmiolauncher.exe
 4. Check <SovietRepublic>\tesmioloader\city_mayor.log
 
-This DLL is 3A SAFE dry-run planner (no hooks/no building placement). Real auto-build needs 3B RE.
+SAFETY / MODES
+  The plugin is a dry-run planner by default (dry_run = 1): it reads real game
+  state, plans what each republic/city is missing, and logs every action without
+  touching the world.
+
+  To arm real native placement you must BOTH:
+    * set dry_run = 0 and auto_build = 1 in city_mayor.ini, and
+    * run the exact game build this DLL was verified against
+      (SOVIET64.exe PE TimeDateStamp 0x6B05A574).
+  The plugin also installs a game-thread hook before it will place anything. If
+  the timestamp, any prologue signature, or the hook fails, placement stays off
+  and the plugin keeps logging dry runs. Nothing is patched unless every byte
+  matches, so a game update degrades this to a no-op instead of corrupting.
+
+  BACK UP YOUR SAVES before the first auto_build=1 run.
+
+VERIFY
+  * Ctrl+Alt+R   write a status report to city_mayor.log
+  * Ctrl+Alt+B   single test placement of one LIVING building at the cursor
+                 (in dry_run it only logs the resolved building-type ident)

@@ -9,8 +9,10 @@
 - [x] Compile DLL (`build/city_mayor.dll`) and verify exports.
 - [x] Add planner unit tests and package tests (all passing).
 - [x] Package installable TesmioLoader plugin dist.
+- [x] 3B-1/3B-2 native layer: source-of-truth state reader + native placement path implemented.
+- [x] Sig/version gate + game-thread hook + SEH + one-action-per-scan + fail-closed.
+- [x] Static verification test vs installed EXE (`tests/test_native_signatures.py`).
 - [ ] Runtime test in actual game with TesmioLoader (not available in this environment).
-- [ ] 3B real auto-build (requires RE + in-game tests).
 
 ## Phase A - stabilize current deliverable (safe)
 1. In-game smoke test script mod:
