@@ -90,6 +90,31 @@ Covered:
 - First in-game check can be one safe action with `dry_run=1` or the single-shot
   key `Ctrl+Alt+B`.
 
+## What to expect in `city_mayor.log`
+
+On a matching build with the DLL installed:
+```
+[..] City Mayor plugin loaded (0.4-percity)
+[..] native: exe timestamp=0x6B05A574 (expect 0x6B05A574)
+[..] native: signature tool=1 place=1 lookup=1 framedispatch=1
+[..] native: all gates passed ...
+[..] native: frame hook installed; native placement ARMED
+[..] mayor #1: center=(1234,5678) houses=3 shops=0 water=1 ...
+[..] City #2: planned=3 action(s)
+[..] mayor City #2: placed 'shop_grocerystore' (type 3) at (1281,5700) ring=55
+[..] native: Place returned ok=1 toolstate=-1
+```
+If the build does not match, you will instead see
+`native: PE timestamp mismatch - native layer DISABLED (fail closed)` and only
+dry-run lines - that is the safety working, not a broken install.
+
+Troubleshooting:
+- `native layer unavailable` -> wrong game build (timestamp/signature mismatch).
+- `game-thread hook unavailable` -> the host refused the hook; placement locked off.
+- `no City Hall - no mayor appointed yet` -> build/finish a City Hall.
+- `no valid spot found ... near city centre` -> the 16 ring spots were all
+  rejected by the game's validator (dense/sloped/water). It retries next scan.
+
 ## Project layout
 - `script_mod/` - vanilla in-game advisor mod (ready)
 - `src/` - DLL plugin source (native layer + planner + executor)

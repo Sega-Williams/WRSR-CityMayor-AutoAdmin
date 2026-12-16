@@ -1,11 +1,12 @@
 @echo off
-setlocal
-rem Build City Mayor plugin (MSVC x64 or MinGW-w64). 
+setlocal enabledelayedexpansion
+rem Build the City Mayor plugin (MSVC x64 or MinGW-w64/g++).
 set ROOT=%~dp0
 set SRC=%ROOT%src\city_mayor.cpp
 set OUT=%ROOT%build
 if not exist "%OUT%" mkdir "%OUT%"
 
+rem 1) MSVC on PATH (Developer Command Prompt)
 where cl >nul 2>nul
 if %errorlevel%==0 (
   echo [INFO] Building with MSVC...
@@ -14,6 +15,16 @@ if %errorlevel%==0 (
   goto ok
 )
 
+rem 2) g++ on PATH
+where g++ >nul 2>nul
+if %errorlevel%==0 (
+  echo [INFO] Building with g++ (PATH)...
+  g++ -shared -static -O2 -std=c++17 -I"%ROOT%src" "%SRC%" -o "%OUT%\city_mayor.dll" -s
+  if errorlevel 1 (echo [ERROR] Build failed.& exit /b 1)
+  goto ok
+)
+
+rem 3) x86_64-w64-mingw32-g++ on PATH
 where x86_64-w64-mingw32-g++ >nul 2>nul
 if %errorlevel%==0 (
   echo [INFO] Building with MinGW-w64...
@@ -22,10 +33,12 @@ if %errorlevel%==0 (
   goto ok
 )
 
-where g++ >nul 2>nul
-if %errorlevel%==0 (
-  echo [INFO] Building with g++...
-  g++ -shared -static -O2 -std=c++17 -I"%ROOT%src" "%SRC%" -o "%OUT%\city_mayor.dll" -s
+rem 4) winlibs MinGW dropped by the dev agent under %TEMP%\opencode\winlibs
+set "WL=%TEMP%\opencode\winlibs\mingw64\bin"
+if exist "%WL%\g++.exe" (
+  echo [INFO] Building with winlibs MinGW (%WL%)...
+  set "PATH=%WL%;%PATH%"
+  "%WL%\g++.exe" -shared -static -O2 -std=c++17 -I"%ROOT%src" "%SRC%" -o "%OUT%\city_mayor.dll" -s
   if errorlevel 1 (echo [ERROR] Build failed.& exit /b 1)
   goto ok
 )
