@@ -1,9 +1,9 @@
 include("SOVIETInstructions.txt");
 
 // City Mayor - Auto Administration (vanilla script, whole republic)
-// Scans every finished City Hall as a city center and evaluates local needs.
-// Advisor mode: WRSR script API can read state + notify, but cannot place buildings.
-// Designed to be safe and practical now; DLL 3A scaffold included for native auto-build later.
+// One finished CITY HALL = one mayor/administration. Scans local needs and posts
+// prioritized notifications. Advisor mode: the WRSR script API can read state
+// and notify, but cannot place buildings (that is the separate native DLL).
 
 defineVariable(int, i);
 defineVariable(int, j);
@@ -77,7 +77,7 @@ defineFunction(main, void)
     Script_SetContinuous(1);
     Script_SetUpdateFrequency(2);
 
-    bDebug = 0;
+    bDebug = 1;
     scanCount = 0;
     lastScan = 0.0;
     reportCity = 0;
@@ -97,13 +97,14 @@ defineFunction(main, void)
 
     Objectives_CreateNewString("mayor_main", "City Mayor: administration active (all cities)");
     Notification_CreateNewStringPic("City Mayor", "Mayor administration started. Scanning all finished City Halls.", "editor/tool_cityhall.png", vZero);
+    Log_PrintInfo("Mayor script started");
 
     while (1 ? 1)
     {
         Script_GetGameTime(now);
         dt = now - lastScan;
 
-        if (lastScan ? 0.0 | dt > 45.0)
+        if (lastScan ? 0.0 | dt > 30.0)
         {
             lastScan = now;
             scanCount = scanCount + 1;
@@ -112,7 +113,7 @@ defineFunction(main, void)
             issueCount = 0;
             cityIndex = 0;
 
-            if (bDebug) { Log_PrintInfo("Mayor scan start"); }
+            Log_PrintInfo("Mayor scan start");
 
             for (i=0, i<nNum, i=i+1)
             {
@@ -169,22 +170,22 @@ defineFunction(main, void)
                     }
 
                     hasIssue = 0;
-                    // Prioritized reports (one per scan cycle per city to reduce spam)
+                    // one reported issue per scan cycle per city to reduce spam
                     if (cityIndex ? reportCity | reportCity ? 0)
                     {
-                        if (cHouses < needHouses) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Housing", "City needs more housing. Build residential buildings.", "editor/tool_residential.png", cityHall.vPosition); }
+                        if (cHouses < needHouses) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Housing", "City needs more housing. Build residential buildings.", "editor/building_residental.png", cityHall.vPosition); }
                         else()
                         {
-                            if (cShops < needShops) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Shops", "City has no shop/grocery.", "editor/tool_shop.png", cityHall.vPosition); }
+                            if (cShops < needShops) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Shops", "City has no shop/grocery.", "editor/tool_shop_grocerystore.png", cityHall.vPosition); }
                             else()
                             {
-                                if (cWater < needWater) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Water", "City lacks water infrastructure.", "editor/tool_water.png", cityHall.vPosition); }
+                                if (cWater < needWater) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Water", "City lacks water infrastructure.", "editor/bottomtab_water.png", cityHall.vPosition); }
                                 else()
                                 {
-                                    if (cSewage < needSewage) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Sewage", "City lacks sewage handling.", "editor/tool_sewage.png", cityHall.vPosition); }
+                                    if (cSewage < needSewage) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Sewage", "City lacks sewage handling.", "editor/btab_sewage.png", cityHall.vPosition); }
                                     else()
                                     {
-                                        if (cHeat < needHeat) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Heating", "City lacks heating plant/switch.", "editor/tool_heating.png", cityHall.vPosition); }
+                                        if (cHeat < needHeat) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Heating", "City lacks heating plant/switch.", "editor/btab_heating.png", cityHall.vPosition); }
                                         else()
                                         {
                                             if (cHealth < needHealth) { hasIssue = 1; issueCount = issueCount + 1; Notification_CreateNewStringPic("Mayor: Health", "City has no hospital/clinic.", "editor/tool_hospital.png", cityHall.vPosition); }
@@ -212,7 +213,6 @@ defineFunction(main, void)
             if (nCities < 1)
             {
                 Notification_CreateNewStringPic("Mayor", "No finished City Hall found. Build a City Hall to appoint a mayor.", "editor/tool_cityhall.png", vZero);
-                reportCity = 0;
             }
             else()
             {

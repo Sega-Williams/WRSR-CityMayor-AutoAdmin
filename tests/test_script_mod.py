@@ -65,6 +65,14 @@ ok('no bad control chars', len(badchars)==0, repr(badchars[:5]))
 ok('has radius2', 'radius2 = 900.0 * 900.0;' in script)
 ok('has thresholds', 'needHouses = 2;' in script and 'needShops = 1;' in script)
 
+# every editor image referenced must exist in the game (missing -> no notification)
+import os
+editor = r"C:\Program Files (x86)\Steam\steamapps\common\SovietRepublic\media_soviet"
+imgs = sorted(set(re.findall(r'(editor/[A-Za-z0-9_./-]+\.png)', script)))
+missing_imgs = [p for p in imgs if not os.path.exists(os.path.join(editor, p.replace('/', os.sep)))]
+ok('all notification icons exist', len(missing_imgs) == 0, 'missing: ' + ','.join(missing_imgs))
+ok('logs each scan (Log_PrintInfo)', 'Log_PrintInfo(' in script)
+
 print('---')
 print(f'USED_TYPES={len(used)}')
 print('TYPES=' + ','.join(used))
