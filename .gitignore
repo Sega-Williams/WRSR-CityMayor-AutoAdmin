@@ -7,3 +7,6 @@ build/
 __pycache__/
 *.pyc
 .tmp/
+
+backup_saves_*/
+
